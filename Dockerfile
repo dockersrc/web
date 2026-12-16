@@ -54,7 +54,7 @@ ARG PHP_SERVER
 ARG SHELL_OPTS
 ARG PATH
 
-ARG PACK_LIST="bash curl wget procps xfce4 xfce4-goodies xfce4-terminal xfce4-screensaver xfce4-notifyd xfce4-power-manager xfce4-settings xfce4-session xfce4-panel xfce4-whiskermenu-plugin thunar thunar-volman thunar-archive-plugin file-roller gvfs mousepad ristretto parole network-manager-applet firefox evince man-db man-pages xdg-utils xdg-user-dirs pavucontrol ttf-dejavu ttf-liberation noto-fonts noto-fonts-emoji p7zip neofetch which base-devel git sudo"
+ARG PACK_LIST="bash curl wget procps xfce4 xfce4-goodies xfce4-terminal xfce4-screensaver xfce4-notifyd xfce4-power-manager xfce4-settings xfce4-session xfce4-panel xfce4-whiskermenu-plugin thunar thunar-volman thunar-archive-plugin file-roller gvfs mousepad ristretto parole network-manager-applet firefox evince man-db man-pages xdg-utils xdg-user-dirs pavucontrol ttf-dejavu ttf-liberation noto-fonts noto-fonts-emoji p7zip which base-devel git sudo"
 
 ENV ENV=~/.profile
 ENV SHELL="/bin/sh"
@@ -72,6 +72,7 @@ COPY ./rootfs/. /
 
 RUN set -e; \
   echo "Updating the system and ensuring bash is installed"; \
+  if [ "$(uname -m)" = "aarch64" ]; then printf 'Server = https://%s.mirror.archlinuxarm.org/$arch/$repo\n' de3 ca.us >/etc/pacman.d/mirrorlist; fi; \
   pkmgr update;pkmgr install bash
 
 RUN set -e; \
