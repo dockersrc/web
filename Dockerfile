@@ -1,18 +1,17 @@
-# Docker image for web using the alpine template
+# Docker image for web using the archlinux template
 ARG IMAGE_NAME="web"
 ARG PHP_SERVER="web"
-ARG BUILD_DATE="202601292017"
+ARG BUILD_DATE="202612200922"
 ARG LANGUAGE="en_US.UTF-8"
 ARG TIMEZONE="America/New_York"
 ARG WWW_ROOT_DIR="/usr/local/share/httpd/default"
-ARG DEFAULT_FILE_DIR="/usr/local/share/template-files"
-ARG DEFAULT_DATA_DIR="/usr/local/share/template-files/data"
-ARG DEFAULT_CONF_DIR="/usr/local/share/template-files/config"
-ARG DEFAULT_TEMPLATE_DIR="/usr/local/share/template-files/defaults"
 ARG PATH="/usr/local/etc/docker/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 ARG USER="root"
 ARG SHELL_OPTS="set -e -o pipefail"
+
+ARG AUR_USER="aur"
+ARG AUR_HOME="/home/aur"
 
 ARG SERVICE_PORT=""
 ARG EXPOSE_PORTS=""
@@ -31,6 +30,7 @@ ARG BUILD_VERSION="${BUILD_DATE}"
 FROM tianon/gosu:latest AS gosu
 FROM ${PULL_URL}:${DISTRO_VERSION} AS build
 ARG TZ
+ARG PATH
 ARG USER
 ARG LICENSE
 ARG TIMEZONE
@@ -42,19 +42,17 @@ ARG EXPOSE_PORTS
 ARG BUILD_VERSION
 ARG IMAGE_VERSION
 ARG WWW_ROOT_DIR
-ARG DEFAULT_FILE_DIR
-ARG DEFAULT_DATA_DIR
-ARG DEFAULT_CONF_DIR
-ARG DEFAULT_TEMPLATE_DIR
 ARG DISTRO_VERSION
 ARG NODE_VERSION
 ARG NODE_MANAGER
 ARG PHP_VERSION
 ARG PHP_SERVER
 ARG SHELL_OPTS
-ARG PATH
 
-ARG PACK_LIST="bash curl wget procps xfce4 xfce4-goodies xfce4-terminal xfce4-screensaver xfce4-notifyd xfce4-power-manager xfce4-settings xfce4-session xfce4-panel xfce4-whiskermenu-plugin thunar thunar-volman thunar-archive-plugin file-roller gvfs mousepad ristretto parole network-manager-applet firefox evince man-db man-pages xdg-utils xdg-user-dirs pavucontrol ttf-dejavu ttf-liberation noto-fonts noto-fonts-emoji p7zip which base-devel git sudo"
+ARG AUR_USER
+ARG AUR_HOME
+
+ARG PACK_LIST="bash curl wget procps xfce4 xfce4-goodies xfce4-terminal xfce4-screensaver xfce4-notifyd xfce4-power-manager xfce4-settings xfce4-session xfce4-panel xfce4-whiskermenu-plugin thunar thunar-volman thunar-archive-plugin file-roller gvfs mousepad ristretto parole network-manager-applet firefox evince man-db man-pages xdg-utils xdg-user-dirs pavucontrol ttf-dejavu ttf-liberation noto-fonts noto-fonts-emoji p7zip which base-devel git sudo "
 
 ENV ENV=~/.profile
 ENV SHELL="/bin/sh"
@@ -68,12 +66,26 @@ ENV HOSTNAME="casjaysdevdocker-web"
 USER ${USER}
 WORKDIR /root
 
+ARG PACMAN_ARM_MIRRORS="de3.mirror.archlinuxarm.org ca.us.mirror.archlinuxarm.org"
+
+RUN set -e; \
+  echo "Configuring pacman mirrors"; \
+  if [ "$(uname -m)" = "aarch64" ] && [ -n "${PACMAN_ARM_MIRRORS}" ] && grep -qs 'mirror.archlinuxarm.org' /etc/pacman.d/mirrorlist; then \
+    for mirror in ${PACMAN_ARM_MIRRORS}; do printf 'Server = https://%s/$arch/$repo\n' "$mirror"; done >/etc/pacman.d/mirrorlist.new; \
+    cat /etc/pacman.d/mirrorlist >>/etc/pacman.d/mirrorlist.new; \
+    mv -f /etc/pacman.d/mirrorlist.new /etc/pacman.d/mirrorlist; \
+  fi
+
+RUN set -e; \
+  echo "Updating the system"; \
+  pacman -Syyu --noconfirm
+
 COPY ./rootfs/. /
 
 RUN set -e; \
-  echo "Updating the system and ensuring bash is installed"; \
-  if [ "$(uname -m)" = "aarch64" ]; then printf 'Server = https://%s.mirror.archlinuxarm.org/$arch/$repo\n' de3 ca.us >/etc/pacman.d/mirrorlist; fi; \
-  pkmgr update;pkmgr install bash
+  echo "Ensuring bash and system certs are installed"; \
+  pkmgr install bash ca-certificates; \
+  update-ca-trust
 
 RUN set -e; \
   echo "Setting up prerequisites"; \
@@ -86,7 +98,7 @@ COPY --from=gosu /usr/local/bin/gosu /usr/local/bin/gosu
 
 RUN echo "Initializing the system"; \
   $SHELL_OPTS; \
-  mkdir -p "${DEFAULT_DATA_DIR}" "${DEFAULT_CONF_DIR}" "${DEFAULT_TEMPLATE_DIR}" "/root/docker/setup" "/etc/profile.d"; \
+  mkdir -p "/root/docker/setup" "/etc/profile.d"; \
   if [ -f "/root/docker/setup/00-init.sh" ];then echo "Running the init script";/root/docker/setup/00-init.sh||{ echo "Failed to execute /root/docker/setup/00-init.sh" >&2 && exit 10; };echo "Done running the init script";fi; \
   echo ""
 
@@ -119,7 +131,7 @@ RUN echo "Updating system files "; \
   echo 'hosts: files dns' >"/etc/nsswitch.conf"; \
   [ "$PHP_VERSION" = "system" ] && PHP_VERSION="php" || true; \
   PHP_BIN="$(command -v ${PHP_VERSION} 2>/dev/null || true)"; \
-  PHP_FPM="$(ls /usr/*bin/php*fpm* 2>/dev/null || true)"; \
+  set -- /usr/*bin/php*fpm*; [ -e "$1" ] && PHP_FPM="$1" || PHP_FPM=""; \
   pip_bin="$(command -v python3 2>/dev/null || command -v python2 2>/dev/null || command -v python 2>/dev/null || true)"; \
   py_version="$(command $pip_bin --version | sed 's|[pP]ython ||g' | awk -F '.' '{print $1$2}' | grep '[0-9]' || true)"; \
   [ "$py_version" -gt "310" ] && pip_opts="--break-system-packages " || pip_opts=""; \
@@ -176,7 +188,7 @@ RUN echo "Deleting unneeded files"; \
   rm -rf /lib/systemd/system/sockets.target.wants/*udev* || true; \
   rm -rf /lib/systemd/system/sockets.target.wants/*initctl* || true; \
   rm -Rf /usr/share/doc/* /var/tmp/* /var/cache/*/* /root/.cache/* /usr/share/info/* /tmp/* || true; \
-  if [ -d "/lib/systemd/system/sysinit.target.wants" ];then cd "/lib/systemd/system/sysinit.target.wants" && rm -f $(ls | grep -v systemd-tmpfiles-setup);fi; \
+  if [ -d "/lib/systemd/system/sysinit.target.wants" ];then cd "/lib/systemd/system/sysinit.target.wants" && for want_file in *; do [ "$want_file" = "systemd-tmpfiles-setup" ] || rm -f "$want_file"; done; fi; \
   if [ -f "/root/docker/setup/07-cleanup.sh" ];then echo "Running the cleanup script";/root/docker/setup/07-cleanup.sh||{ echo "Failed to execute /root/docker/setup/07-cleanup.sh" >&2 && exit 10; };echo "Done running the cleanup script";fi; \
   echo ""
 
@@ -195,10 +207,6 @@ ARG BUILD_VERSION
 ARG IMAGE_VERSION
 ARG GIT_COMMIT
 ARG WWW_ROOT_DIR
-ARG DEFAULT_FILE_DIR
-ARG DEFAULT_DATA_DIR
-ARG DEFAULT_CONF_DIR
-ARG DEFAULT_TEMPLATE_DIR
 ARG DISTRO_VERSION
 ARG NODE_VERSION
 ARG NODE_MANAGER
@@ -213,18 +221,16 @@ WORKDIR /root
 LABEL maintainer="CasjaysDev <docker-admin@casjaysdev.pro>"
 LABEL org.opencontainers.image.vendor="CasjaysDev"
 LABEL org.opencontainers.image.authors="CasjaysDev"
-LABEL org.opencontainers.image.description="Containerized version of ${IMAGE_NAME}"
+LABEL org.opencontainers.image.licenses="${LICENSE}"
 LABEL org.opencontainers.image.title="${IMAGE_NAME}"
-LABEL org.opencontainers.image.base.name="${IMAGE_NAME}"
-LABEL org.opencontainers.image.authors="${LICENSE}"
+LABEL org.opencontainers.image.description="Containerized version of ${IMAGE_NAME}"
 LABEL org.opencontainers.image.created="${BUILD_DATE}"
 LABEL org.opencontainers.image.version="${BUILD_VERSION}"
-LABEL org.opencontainers.image.schema-version="${BUILD_VERSION}"
-LABEL org.opencontainers.image.url="https://hub.docker.com/r/casjaysdev/web"
-LABEL org.opencontainers.image.vcs-type="Git"
 LABEL org.opencontainers.image.revision="${GIT_COMMIT}"
+LABEL org.opencontainers.image.url="https://hub.docker.com/r/casjaysdev/web"
 LABEL org.opencontainers.image.source="https://github.com/dockersrc/web"
 LABEL org.opencontainers.image.documentation="https://github.com/dockersrc/web"
+LABEL org.opencontainers.image.vcs-type="Git"
 LABEL com.github.containers.toolbox="false"
 
 ENV ENV=~/.bashrc
@@ -238,7 +244,7 @@ ENV TERM="xterm-256color"
 ENV PORT="${SERVICE_PORT}"
 ENV ENV_PORTS="${ENV_PORTS}"
 ENV CONTAINER_NAME="${IMAGE_NAME}"
-ENV HOSTNAME="casjaysdev-${IMAGE_NAME}"
+ENV HOSTNAME="casjaysdevdocker-${IMAGE_NAME}"
 ENV PHP_SERVER="${PHP_SERVER}"
 ENV NODE_VERSION="${NODE_VERSION}"
 ENV NODE_MANAGER="${NODE_MANAGER}"
@@ -256,3 +262,4 @@ STOPSIGNAL SIGRTMIN+3
 
 ENTRYPOINT [ "/init" ]
 HEALTHCHECK --start-period=10m --interval=5m --timeout=15s CMD [ "/usr/local/bin/entrypoint.sh", "healthcheck" ]
+
