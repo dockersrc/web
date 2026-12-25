@@ -1,7 +1,7 @@
 # Docker image for web using the archlinux template
 ARG IMAGE_NAME="web"
 ARG PHP_SERVER="web"
-ARG BUILD_DATE="202612200922"
+ARG BUILD_DATE="202612241251"
 ARG LANGUAGE="en_US.UTF-8"
 ARG TIMEZONE="America/New_York"
 ARG WWW_ROOT_DIR="/usr/local/share/httpd/default"
@@ -78,6 +78,8 @@ RUN set -e; \
 
 RUN set -e; \
   echo "Updating the system"; \
+  sed -i 's/^#DisableSandbox/DisableSandbox/' /etc/pacman.conf; \
+  grep -q '^DisableSandbox' /etc/pacman.conf || sed -i '/\[options\]/a DisableSandbox' /etc/pacman.conf; \
   pacman -Syyu --noconfirm
 
 COPY ./rootfs/. /
@@ -168,7 +170,7 @@ RUN echo "Custom Applications"; \
 echo ""
 
 RUN echo "Running custom commands"; \
-  if [ -f "/root/docker/setup/05-custom.sh" ];then echo "Running the custom script";/root/docker/setup/05-custom.sh||{ echo "Failed to execute /root/docker/setup/05-custom.sh" && exit 10; };echo "Done running the custom script";fi; \
+  if [ -f "/root/docker/setup/05-custom.sh" ];then echo "Running the custom script";/root/docker/setup/05-custom.sh||{ echo "Failed to execute /root/docker/setup/05-custom.sh" >&2 && exit 10; };echo "Done running the custom script";fi; \
   echo ""
 
 RUN echo "Running final commands before cleanup"; \
@@ -254,7 +256,7 @@ ENV WWW_ROOT_DIR="${WWW_ROOT_DIR}"
 
 COPY --from=build /. /
 
-VOLUME [ "/config","/data" ]
+
 
 EXPOSE ${SERVICE_PORT} ${ENV_PORTS}
 
